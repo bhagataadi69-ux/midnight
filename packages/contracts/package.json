@@ -1,0 +1,20 @@
+{
+  "name": "@veteran-support/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "npm run compile:all",
+    "compile:all": "npm run compile:identity && npm run compile:healthcare && npm run compile:education && npm run compile:employment",
+    "compile:identity": "compact compile src/veteran-identity.compact managed/veteran-identity",
+    "compile:healthcare": "compact compile src/healthcare.compact managed/healthcare",
+    "compile:education": "compact compile src/education.compact managed/education",
+    "compile:employment": "compact compile src/employment.compact managed/employment",
+    "clean": "rimraf managed"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.14.0"
+  },
+  "devDependencies": {
+    "rimraf": "^5.0.5"
+  }
+}

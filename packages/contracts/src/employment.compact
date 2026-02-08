@@ -1,0 +1,177 @@
+pragma language_version >= 0.16;
+
+import CompactStandardLibrary;
+
+// ============================================================================
+// Employment Contract
+// Employment Credential Verification
+// Veterans prove employment-relevant credentials to employers using
+// tiered disclosure levels, from basic veteran status to enhanced details.
+// ============================================================================
+
+enum VerificationLevel {
+    BASIC,         // Just "is a veteran"
+    STANDARD,      // Veteran + honorable discharge
+    ENHANCED,      // Veteran + branch + rank category
+    FULL           // Full credential disclosure
+}
+
+enum SecurityClearanceLevel {
+    NONE,
+    CONFIDENTIAL,
+    SECRET,
+    TOP_SECRET,
+    TOP_SECRET_SCI
+}
+
+// --- On-chain ledger state ---
+
+export ledger completedVerifications: Map<Bytes<32>, Bytes<32>>;
+export ledger employmentVerificationCount: Counter;
+export ledger registeredEmployers: Map<Bytes<32>, Uint<64>>;
+
+// --- Witnesses ---
+
+witness localSecretKey(): Bytes<32>;
+witness localServiceBranch(): Field;
+witness localRank(): Field;
+witness localDischargeStatus(): Field;
+witness localMosCode(): Bytes<32>;           // Military Occupational Specialty
+witness localSecurityClearance(): Field;
+witness localEmploymentRandomness(): Bytes<32>;
+
+// --- Constructor ---
+
+export constructor() {
+    // No special initialization needed
+}
+
+// --- Circuits ---
+
+// Register employment-relevant credentials
+export circuit registerEmploymentCredentials(): Bytes<32> {
+    const secretKey = localSecretKey();
+    const branch = localServiceBranch();
+    const rank = localRank();
+    const discharge = localDischargeStatus();
+    const mosCode = localMosCode();
+    const clearance = localSecurityClearance();
+    const randomness = localEmploymentRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const empCommitment = persistentCommit<Vector<4, Field>>(
+        [branch, rank, discharge, clearance],
+        randomness
+    );
+
+    return empCommitment;
+}
+
+// Basic verification: prove veteran status only
+export circuit proveVeteranForEmployer(): Bytes<32> {
+    const secretKey = localSecretKey();
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+    return veteranId;
+}
+
+// Prove honorable discharge for employer
+export circuit proveHonorableDischarge(): [Bytes<32>, Field] {
+    const secretKey = localSecretKey();
+    const branch = localServiceBranch();
+    const rank = localRank();
+    const discharge = localDischargeStatus();
+    const clearance = localSecurityClearance();
+    const randomness = localEmploymentRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const empCommitment = persistentCommit<Vector<4, Field>>(
+        [branch, rank, discharge, clearance],
+        randomness
+    );
+
+    // Discharge status 0 = HONORABLE
+    assert(discharge == 0, "Not honorable discharge");
+
+    return [veteranId, disclose(discharge)];
+}
+
+// Disclose branch and rank category for targeted hiring
+export circuit discloseBranchAndRank(): [Bytes<32>, Field, Field] {
+    const secretKey = localSecretKey();
+    const branch = localServiceBranch();
+    const rank = localRank();
+    const discharge = localDischargeStatus();
+    const clearance = localSecurityClearance();
+    const randomness = localEmploymentRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const empCommitment = persistentCommit<Vector<4, Field>>(
+        [branch, rank, discharge, clearance],
+        randomness
+    );
+
+    return [veteranId, disclose(branch), disclose(rank)];
+}
+
+// Prove minimum security clearance level
+export circuit proveMinClearanceLevel(minLevel: Field): Bytes<32> {
+    const secretKey = localSecretKey();
+    const branch = localServiceBranch();
+    const rank = localRank();
+    const discharge = localDischargeStatus();
+    const clearance = localSecurityClearance();
+    const randomness = localEmploymentRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const empCommitment = persistentCommit<Vector<4, Field>>(
+        [branch, rank, discharge, clearance],
+        randomness
+    );
+
+    assert(clearance >= minLevel, "Clearance level insufficient");
+
+    return veteranId;
+}
+
+// Record a completed verification on-chain
+export circuit recordVerification(employerId: Bytes<32>, level: Field): Bytes<32> {
+    const secretKey = localSecretKey();
+    const randomness = localEmploymentRandomness();
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    // Create a commitment to the verification event
+    const verificationCommitment = persistentCommit<Vector<3, Field>>(
+        [veteranId as Field, employerId as Field, level],
+        randomness
+    );
+
+    // Log on-chain
+    const verificationId = persistentHash<Vector<2, Bytes<32>>>([veteranId, employerId]);
+    ledger.completedVerifications.insert(verificationId, verificationCommitment);
+    ledger.employmentVerificationCount.increment(1);
+
+    return verificationId;
+}
+
+// Disclose service branch only
+export circuit discloseServiceBranch(): [Bytes<32>, Field] {
+    const secretKey = localSecretKey();
+    const branch = localServiceBranch();
+    const rank = localRank();
+    const discharge = localDischargeStatus();
+    const clearance = localSecurityClearance();
+    const randomness = localEmploymentRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const empCommitment = persistentCommit<Vector<4, Field>>(
+        [branch, rank, discharge, clearance],
+        randomness
+    );
+
+    return [veteranId, disclose(branch)];
+}

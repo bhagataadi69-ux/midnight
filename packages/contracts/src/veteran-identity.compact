@@ -1,0 +1,201 @@
+pragma language_version >= 0.16;
+
+import CompactStandardLibrary;
+
+// ============================================================================
+// VeteranIdentity Contract
+// Core credential registration with selective disclosure
+// Veterans store commitments to their service details on-chain,
+// then selectively reveal attributes via ZK proofs.
+// ============================================================================
+
+// --- Enums for veteran attributes ---
+
+enum ServiceBranch {
+    ARMY,
+    NAVY,
+    AIR_FORCE,
+    MARINES,
+    COAST_GUARD,
+    SPACE_FORCE
+}
+
+enum DischargeStatus {
+    HONORABLE,
+    GENERAL,
+    OTHER_THAN_HONORABLE,
+    BAD_CONDUCT,
+    DISHONORABLE
+}
+
+enum RankCategory {
+    ENLISTED,
+    NCO,
+    WARRANT_OFFICER,
+    COMMISSIONED_OFFICER
+}
+
+// --- On-chain ledger state ---
+
+// Maps veteranId (hash of secret key) -> credential commitment
+export ledger veteranRegistry: Map<Bytes<32>, Bytes<32>>;
+// Authority public key (e.g., VA office that deployed the contract)
+export ledger authority: Bytes<32>;
+// Total registered veterans
+export ledger veteranCount: Counter;
+
+// --- Witness functions (private data from user's local machine) ---
+
+witness localSecretKey(): Bytes<32>;
+witness localServiceBranch(): Field;
+witness localRank(): Field;
+witness localDischargeStatus(): Field;
+witness localServiceStartDate(): Uint<64>;
+witness localServiceEndDate(): Uint<64>;
+witness localRandomness(): Bytes<32>;
+
+// --- Constructor ---
+
+export constructor(authorityKey: Bytes<32>) {
+    ledger.authority = authorityKey;
+}
+
+// --- Circuits ---
+
+// Register veteran credentials. Stores a commitment binding all attributes.
+export circuit registerVeteran(): Bytes<32> {
+    const secretKey = localSecretKey();
+    const branch = localServiceBranch();
+    const rank = localRank();
+    const discharge = localDischargeStatus();
+    const startDate = localServiceStartDate();
+    const endDate = localServiceEndDate();
+    const randomness = localRandomness();
+
+    // Derive public identifier from secret key
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    // Create commitment to full credential set
+    const credentialCommitment = persistentCommit<Vector<5, Field>>(
+        [branch, rank, discharge, startDate as Field, endDate as Field],
+        randomness
+    );
+
+    // Store on-chain
+    ledger.veteranRegistry.insert(veteranId, credentialCommitment);
+    ledger.veteranCount.increment(1);
+
+    return credentialCommitment;
+}
+
+// Prove veteran status without revealing any attributes
+export circuit proveVeteranStatus(): Bytes<32> {
+    const secretKey = localSecretKey();
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    // Assert this veteran is registered
+    const commitment = ledger.veteranRegistry.lookup(veteranId);
+    assert(commitment != pad(32, 0x00), "Veteran not registered");
+
+    return veteranId;
+}
+
+// Selectively disclose service branch only
+export circuit discloseServiceBranch(): [Bytes<32>, Field] {
+    const secretKey = localSecretKey();
+    const branch = localServiceBranch();
+    const rank = localRank();
+    const discharge = localDischargeStatus();
+    const startDate = localServiceStartDate();
+    const endDate = localServiceEndDate();
+    const randomness = localRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    // Reconstruct commitment to prove knowledge of preimage
+    const credentialCommitment = persistentCommit<Vector<5, Field>>(
+        [branch, rank, discharge, startDate as Field, endDate as Field],
+        randomness
+    );
+
+    // Verify against on-chain commitment
+    const storedCommitment = ledger.veteranRegistry.lookup(veteranId);
+    assert(storedCommitment == credentialCommitment, "Credential mismatch");
+
+    // Only disclose the branch
+    return [veteranId, disclose(branch)];
+}
+
+// Selectively disclose discharge status only
+export circuit discloseDischargeStatus(): [Bytes<32>, Field] {
+    const secretKey = localSecretKey();
+    const branch = localServiceBranch();
+    const rank = localRank();
+    const discharge = localDischargeStatus();
+    const startDate = localServiceStartDate();
+    const endDate = localServiceEndDate();
+    const randomness = localRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const credentialCommitment = persistentCommit<Vector<5, Field>>(
+        [branch, rank, discharge, startDate as Field, endDate as Field],
+        randomness
+    );
+
+    const storedCommitment = ledger.veteranRegistry.lookup(veteranId);
+    assert(storedCommitment == credentialCommitment, "Credential mismatch");
+
+    return [veteranId, disclose(discharge)];
+}
+
+// Prove minimum service duration without revealing exact dates
+export circuit proveMinServiceDuration(minYears: Uint<64>): Bytes<32> {
+    const secretKey = localSecretKey();
+    const branch = localServiceBranch();
+    const rank = localRank();
+    const discharge = localDischargeStatus();
+    const startDate = localServiceStartDate();
+    const endDate = localServiceEndDate();
+    const randomness = localRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const credentialCommitment = persistentCommit<Vector<5, Field>>(
+        [branch, rank, discharge, startDate as Field, endDate as Field],
+        randomness
+    );
+
+    const storedCommitment = ledger.veteranRegistry.lookup(veteranId);
+    assert(storedCommitment == credentialCommitment, "Credential mismatch");
+
+    // Prove service duration >= minYears (in days)
+    const duration = endDate - startDate;
+    const minDuration = minYears * 365;
+    assert(duration >= minDuration, "Insufficient service duration");
+
+    return veteranId;
+}
+
+// Selectively disclose rank category
+export circuit discloseRankCategory(): [Bytes<32>, Field] {
+    const secretKey = localSecretKey();
+    const branch = localServiceBranch();
+    const rank = localRank();
+    const discharge = localDischargeStatus();
+    const startDate = localServiceStartDate();
+    const endDate = localServiceEndDate();
+    const randomness = localRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const credentialCommitment = persistentCommit<Vector<5, Field>>(
+        [branch, rank, discharge, startDate as Field, endDate as Field],
+        randomness
+    );
+
+    const storedCommitment = ledger.veteranRegistry.lookup(veteranId);
+    assert(storedCommitment == credentialCommitment, "Credential mismatch");
+
+    return [veteranId, disclose(rank)];
+}

@@ -1,0 +1,187 @@
+pragma language_version >= 0.16;
+
+import CompactStandardLibrary;
+
+// ============================================================================
+// Education Contract
+// GI Bill / Education Benefit Verification
+// Veterans prove eligibility for education benefits, remaining months,
+// and benefit percentage without revealing their complete education record.
+// ============================================================================
+
+enum GiBillChapter {
+    CHAPTER_30,    // Montgomery GI Bill (Active Duty)
+    CHAPTER_31,    // Veteran Readiness & Employment
+    CHAPTER_33,    // Post-9/11 GI Bill
+    CHAPTER_35,    // Survivors' and Dependents' Assistance
+    CHAPTER_1606   // Montgomery GI Bill (Selected Reserve)
+}
+
+// --- On-chain ledger state ---
+
+export ledger educationRegistry: Map<Bytes<32>, Bytes<32>>;
+export ledger benefitMonthsUsed: Map<Bytes<32>, Uint<64>>;
+export ledger maxBenefitMonths: Uint<64>;
+export ledger educationVerificationCount: Counter;
+
+// --- Witnesses ---
+
+witness localSecretKey(): Bytes<32>;
+witness localGiBillChapter(): Field;
+witness localEligibilityPercentage(): Uint<64>;  // 0-100
+witness localTotalMonthsEntitled(): Uint<64>;
+witness localMonthsUsed(): Uint<64>;
+witness localServiceDays(): Uint<64>;
+witness localEducationRandomness(): Bytes<32>;
+
+// --- Constructor ---
+
+export constructor(maxMonths: Uint<64>) {
+    ledger.maxBenefitMonths = maxMonths;
+}
+
+// --- Circuits ---
+
+// Register education benefit credentials
+export circuit registerEducationBenefits(): Bytes<32> {
+    const secretKey = localSecretKey();
+    const chapter = localGiBillChapter();
+    const eligPct = localEligibilityPercentage();
+    const totalMonths = localTotalMonthsEntitled();
+    const monthsUsed = localMonthsUsed();
+    const serviceDays = localServiceDays();
+    const randomness = localEducationRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const eduCommitment = persistentCommit<Vector<5, Field>>(
+        [chapter, eligPct as Field, totalMonths as Field, monthsUsed as Field, serviceDays as Field],
+        randomness
+    );
+
+    ledger.educationRegistry.insert(veteranId, eduCommitment);
+    ledger.benefitMonthsUsed.insert(veteranId, monthsUsed);
+
+    return eduCommitment;
+}
+
+// Prove GI Bill eligibility (has remaining benefit months)
+export circuit proveGiBillEligible(): Bytes<32> {
+    const secretKey = localSecretKey();
+    const chapter = localGiBillChapter();
+    const eligPct = localEligibilityPercentage();
+    const totalMonths = localTotalMonthsEntitled();
+    const monthsUsed = localMonthsUsed();
+    const serviceDays = localServiceDays();
+    const randomness = localEducationRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const eduCommitment = persistentCommit<Vector<5, Field>>(
+        [chapter, eligPct as Field, totalMonths as Field, monthsUsed as Field, serviceDays as Field],
+        randomness
+    );
+    const stored = ledger.educationRegistry.lookup(veteranId);
+    assert(stored == eduCommitment, "Education credentials mismatch");
+
+    // Must have remaining months
+    assert(monthsUsed < totalMonths, "No remaining benefit months");
+
+    return veteranId;
+}
+
+// Disclose GI Bill chapter to an institution
+export circuit discloseGiBillChapter(): [Bytes<32>, Field] {
+    const secretKey = localSecretKey();
+    const chapter = localGiBillChapter();
+    const eligPct = localEligibilityPercentage();
+    const totalMonths = localTotalMonthsEntitled();
+    const monthsUsed = localMonthsUsed();
+    const serviceDays = localServiceDays();
+    const randomness = localEducationRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const eduCommitment = persistentCommit<Vector<5, Field>>(
+        [chapter, eligPct as Field, totalMonths as Field, monthsUsed as Field, serviceDays as Field],
+        randomness
+    );
+    const stored = ledger.educationRegistry.lookup(veteranId);
+    assert(stored == eduCommitment, "Education credentials mismatch");
+
+    return [veteranId, disclose(chapter)];
+}
+
+// Prove remaining benefit months >= requested amount
+export circuit proveRemainingMonths(requestedMonths: Uint<64>): Bytes<32> {
+    const secretKey = localSecretKey();
+    const chapter = localGiBillChapter();
+    const eligPct = localEligibilityPercentage();
+    const totalMonths = localTotalMonthsEntitled();
+    const monthsUsed = localMonthsUsed();
+    const serviceDays = localServiceDays();
+    const randomness = localEducationRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const eduCommitment = persistentCommit<Vector<5, Field>>(
+        [chapter, eligPct as Field, totalMonths as Field, monthsUsed as Field, serviceDays as Field],
+        randomness
+    );
+    const stored = ledger.educationRegistry.lookup(veteranId);
+    assert(stored == eduCommitment, "Education credentials mismatch");
+
+    const remaining = totalMonths - monthsUsed;
+    assert(remaining >= requestedMonths, "Insufficient remaining months");
+
+    return veteranId;
+}
+
+// Prove eligibility percentage is at minimum threshold
+export circuit proveMinEligibilityPercentage(minPct: Uint<64>): [Bytes<32>, Uint<64>] {
+    const secretKey = localSecretKey();
+    const chapter = localGiBillChapter();
+    const eligPct = localEligibilityPercentage();
+    const totalMonths = localTotalMonthsEntitled();
+    const monthsUsed = localMonthsUsed();
+    const serviceDays = localServiceDays();
+    const randomness = localEducationRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const eduCommitment = persistentCommit<Vector<5, Field>>(
+        [chapter, eligPct as Field, totalMonths as Field, monthsUsed as Field, serviceDays as Field],
+        randomness
+    );
+    const stored = ledger.educationRegistry.lookup(veteranId);
+    assert(stored == eduCommitment, "Education credentials mismatch");
+
+    assert(eligPct >= minPct, "Eligibility percentage below minimum");
+
+    // Disclose the actual percentage (institutions need payment level)
+    return [veteranId, disclose(eligPct)];
+}
+
+// Prove minimum active duty service days
+export circuit proveMinServiceDays(minDays: Uint<64>): Bytes<32> {
+    const secretKey = localSecretKey();
+    const chapter = localGiBillChapter();
+    const eligPct = localEligibilityPercentage();
+    const totalMonths = localTotalMonthsEntitled();
+    const monthsUsed = localMonthsUsed();
+    const serviceDays = localServiceDays();
+    const randomness = localEducationRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const eduCommitment = persistentCommit<Vector<5, Field>>(
+        [chapter, eligPct as Field, totalMonths as Field, monthsUsed as Field, serviceDays as Field],
+        randomness
+    );
+    const stored = ledger.educationRegistry.lookup(veteranId);
+    assert(stored == eduCommitment, "Education credentials mismatch");
+
+    assert(serviceDays >= minDays, "Insufficient active duty service days");
+
+    return veteranId;
+}

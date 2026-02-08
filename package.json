@@ -1,0 +1,19 @@
+{
+  "name": "veteran-support",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build:contracts": "yarn workspace @veteran-support/contracts build",
+    "build:api": "yarn workspace @veteran-support/api build",
+    "build:ui": "yarn workspace @veteran-support/ui build",
+    "dev": "yarn workspace @veteran-support/ui dev",
+    "deploy": "yarn workspace @veteran-support/api run deploy"
+  },
+  "devDependencies": {
+    "typescript": "^5.3.3",
+    "@types/node": "^20.11.0"
+  }
+}

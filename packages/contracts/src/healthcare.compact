@@ -1,0 +1,180 @@
+pragma language_version >= 0.16;
+
+import CompactStandardLibrary;
+
+// ============================================================================
+// Healthcare Contract
+// Healthcare benefit eligibility verification
+// Veterans prove they are eligible for VA healthcare without revealing
+// their exact disability rating, priority group, or other sensitive details.
+// ============================================================================
+
+enum HealthcareEligibilityTier {
+    PRIORITY_1,    // Service-connected disability 50%+
+    PRIORITY_2,    // Service-connected disability 30-40%
+    PRIORITY_3,    // Former POW, Purple Heart
+    PRIORITY_4,    // Aid and attendance / housebound
+    PRIORITY_5,    // Low-income veteran
+    PRIORITY_6,    // Compensable 0% or special conditions
+    PRIORITY_7,    // Non-compensable 0% + income above threshold
+    PRIORITY_8     // Non-compensable + higher income
+}
+
+// --- On-chain ledger state ---
+
+export ledger healthcareRegistry: Map<Bytes<32>, Bytes<32>>;
+export ledger approvedProviders: Map<Bytes<32>, Uint<64>>;
+export ledger verificationCount: Counter;
+export ledger identityContractAddr: Bytes<32>;
+
+// --- Witnesses ---
+
+witness localSecretKey(): Bytes<32>;
+witness localEligibilityTier(): Field;
+witness localDisabilityRating(): Uint<64>;
+witness localServiceConnected(): Field;     // 0 = false, 1 = true
+witness localCombatVeteran(): Field;         // 0 = false, 1 = true
+witness localHealthcareRandomness(): Bytes<32>;
+
+// --- Constructor ---
+
+export constructor(identityAddr: Bytes<32>) {
+    ledger.identityContractAddr = identityAddr;
+}
+
+// --- Circuits ---
+
+// Register healthcare eligibility credentials
+export circuit registerHealthcareEligibility(): Bytes<32> {
+    const secretKey = localSecretKey();
+    const tier = localEligibilityTier();
+    const disabilityRating = localDisabilityRating();
+    const serviceConnected = localServiceConnected();
+    const combatVeteran = localCombatVeteran();
+    const randomness = localHealthcareRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const healthCommitment = persistentCommit<Vector<4, Field>>(
+        [tier, disabilityRating as Field, serviceConnected, combatVeteran],
+        randomness
+    );
+
+    ledger.healthcareRegistry.insert(veteranId, healthCommitment);
+
+    return healthCommitment;
+}
+
+// Prove healthcare eligibility (just that veteran is registered)
+export circuit proveHealthcareEligible(): Bytes<32> {
+    const secretKey = localSecretKey();
+    const tier = localEligibilityTier();
+    const disabilityRating = localDisabilityRating();
+    const serviceConnected = localServiceConnected();
+    const combatVeteran = localCombatVeteran();
+    const randomness = localHealthcareRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const healthCommitment = persistentCommit<Vector<4, Field>>(
+        [tier, disabilityRating as Field, serviceConnected, combatVeteran],
+        randomness
+    );
+    const stored = ledger.healthcareRegistry.lookup(veteranId);
+    assert(stored == healthCommitment, "Healthcare credentials mismatch");
+
+    return veteranId;
+}
+
+// Prove eligibility tier is at or above a threshold
+// Lower number = higher priority. Prove tier <= maxTierValue
+export circuit proveMinEligibilityTier(maxTierValue: Field): [Bytes<32>, Field] {
+    const secretKey = localSecretKey();
+    const tier = localEligibilityTier();
+    const disabilityRating = localDisabilityRating();
+    const serviceConnected = localServiceConnected();
+    const combatVeteran = localCombatVeteran();
+    const randomness = localHealthcareRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const healthCommitment = persistentCommit<Vector<4, Field>>(
+        [tier, disabilityRating as Field, serviceConnected, combatVeteran],
+        randomness
+    );
+    const stored = ledger.healthcareRegistry.lookup(veteranId);
+    assert(stored == healthCommitment, "Healthcare credentials mismatch");
+
+    assert(tier <= maxTierValue, "Eligibility tier insufficient");
+
+    return [veteranId, disclose(maxTierValue)];
+}
+
+// Prove service-connected disability
+export circuit proveServiceConnectedDisability(): [Bytes<32>, Field] {
+    const secretKey = localSecretKey();
+    const tier = localEligibilityTier();
+    const disabilityRating = localDisabilityRating();
+    const serviceConnected = localServiceConnected();
+    const combatVeteran = localCombatVeteran();
+    const randomness = localHealthcareRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const healthCommitment = persistentCommit<Vector<4, Field>>(
+        [tier, disabilityRating as Field, serviceConnected, combatVeteran],
+        randomness
+    );
+    const stored = ledger.healthcareRegistry.lookup(veteranId);
+    assert(stored == healthCommitment, "Healthcare credentials mismatch");
+
+    assert(serviceConnected == 1, "Not service-connected");
+
+    return [veteranId, disclose(serviceConnected)];
+}
+
+// Prove minimum disability rating (e.g., >= 30%)
+export circuit proveMinDisabilityRating(minRating: Uint<64>): Bytes<32> {
+    const secretKey = localSecretKey();
+    const tier = localEligibilityTier();
+    const disabilityRating = localDisabilityRating();
+    const serviceConnected = localServiceConnected();
+    const combatVeteran = localCombatVeteran();
+    const randomness = localHealthcareRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const healthCommitment = persistentCommit<Vector<4, Field>>(
+        [tier, disabilityRating as Field, serviceConnected, combatVeteran],
+        randomness
+    );
+    const stored = ledger.healthcareRegistry.lookup(veteranId);
+    assert(stored == healthCommitment, "Healthcare credentials mismatch");
+
+    assert(disabilityRating >= minRating, "Disability rating below threshold");
+
+    return veteranId;
+}
+
+// Prove combat veteran status
+export circuit proveCombatVeteran(): [Bytes<32>, Field] {
+    const secretKey = localSecretKey();
+    const tier = localEligibilityTier();
+    const disabilityRating = localDisabilityRating();
+    const serviceConnected = localServiceConnected();
+    const combatVeteran = localCombatVeteran();
+    const randomness = localHealthcareRandomness();
+
+    const veteranId = persistentHash<Bytes<32>>(secretKey);
+
+    const healthCommitment = persistentCommit<Vector<4, Field>>(
+        [tier, disabilityRating as Field, serviceConnected, combatVeteran],
+        randomness
+    );
+    const stored = ledger.healthcareRegistry.lookup(veteranId);
+    assert(stored == healthCommitment, "Healthcare credentials mismatch");
+
+    assert(combatVeteran == 1, "Not a combat veteran");
+
+    return [veteranId, disclose(combatVeteran)];
+}
